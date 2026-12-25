@@ -1,0 +1,53 @@
+# smb-finder: search your videos and documents from Raycast. Setup guide: https://find.ahtang.com
+# Change the /volume1/... lines to the folders you want to search (read-only, under /media).
+# Start: docker compose up -d     API token: docker logs smb-finder
+
+name: smb-finder
+
+services:
+  smb-finder: # scanner: creates the keys on first start, then indexes the folders on a schedule
+    image: ahtang/smb-finder:0.1.2
+    container_name: smb-finder
+    restart: unless-stopped
+    command: scanner
+    volumes:
+      - smb-finder-data:/data
+      - meili-data:/meili_data # writes Meilisearch's config (its master key) here
+      - /volume1/video:/media/video:ro
+      - /volume1/books:/media/books:ro
+    environment:
+      TZ: UTC
+      # SMB_FINDER_SCAN_INTERVAL: 6h          # how often each folder is rescanned (default 1h)
+      # SMB_URL_VIDEO: smb://nas.local/video  # if the share name differs from the folder name
+      # SMB_FINDER_API_TOKEN: ...             # choose the token yourself (32+ characters)
+    healthcheck: # healthy = keys and Meilisearch's config are written
+      test: ["CMD", "test", "-f", "/meili_data/config.toml"]
+      interval: 5s
+      retries: 12
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.60.2
+    restart: unless-stopped
+    environment:
+      MEILI_CONFIG_FILE_PATH: /meili_data/config.toml
+    volumes:
+      - meili-data:/meili_data
+    depends_on:
+      smb-finder: { condition: service_healthy }
+
+  api:
+    image: ahtang/smb-finder:0.1.2
+    container_name: smb-finder-api
+    restart: unless-stopped
+    command: api
+    ports:
+      - "8787:8787"
+    volumes:
+      - smb-finder-data:/data
+    depends_on:
+      smb-finder: { condition: service_healthy }
+      meilisearch: { condition: service_started }
+
+volumes:
+  smb-finder-data: {}
+  meili-data: {}
